@@ -1,0 +1,46 @@
+name: Threads autopost
+
+on:
+  schedule:
+    - cron: "5 * * * *"   # каждый час в :05 UTC; публикуется только пост, время которого наступило
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Проверка без публикации"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: threads-autopost
+  cancel-in-progress: false
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Publish due post
+        env:
+          THREADS_ACCESS_TOKEN: ${{ secrets.THREADS_ACCESS_TOKEN }}
+          THREADS_USER_ID: ${{ secrets.THREADS_USER_ID }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "true" ]; then
+            python post_threads.py --dry-run
+          else
+            python post_threads.py
+          fi
+      - name: Save queue status
+        run: |
+          if ! git diff --quiet posts.csv; then
+            git config user.name "threads-bot"
+            git config user.email "threads-bot@users.noreply.github.com"
+            git add posts.csv
+            git commit -m "Очередь: обновлён статус постов"
+            git push
+          fi
