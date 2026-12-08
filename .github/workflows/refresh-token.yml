@@ -1,0 +1,30 @@
+name: Refresh Threads token
+
+on:
+  schedule:
+    - cron: "0 2 * * 1"   # каждый понедельник; токен живёт 60 дней, обновление продлевает его
+  workflow_dispatch:
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refresh long-lived token and save it back to secrets
+        env:
+          OLD_TOKEN: ${{ secrets.THREADS_ACCESS_TOKEN }}
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          resp=$(curl -sS -G "https://graph.threads.net/refresh_access_token" \
+            --data-urlencode "grant_type=th_refresh_token" \
+            --data-urlencode "access_token=${OLD_TOKEN}")
+          new=$(echo "$resp" | python3 -c 'import sys,json; print(json.load(sys.stdin).get("access_token",""))')
+          if [ -z "$new" ]; then
+            echo "Не удалось обновить токен. Ответ без токена — проверьте, не истёк ли он."
+            echo "$resp" | python3 -c 'import sys,json; d=json.load(sys.stdin); d.pop("access_token",None); print(d)'
+            exit 1
+          fi
+          echo "::add-mask::$new"
+          gh secret set THREADS_ACCESS_TOKEN --repo "$REPO" --body "$new"
+          echo "Токен обновлён ещё на 60 дней."
