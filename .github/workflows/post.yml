@@ -2,7 +2,9 @@ name: Threads autopost
 
 on:
   schedule:
-    - cron: "*/15 * * * *"  # каждые 15 минут: GitHub часто пропускает запуски по расписанию, частые попытки снижают опоздание
+    - cron: "*/15 * * * *"   # GitHub часто пропускает эти запуски; надёжный запуск — внешний будильник через repository_dispatch
+  repository_dispatch:
+    types: [autopost]        # вызывает внешний будильник (cron-job.org) каждые 15 минут
   workflow_dispatch:
     inputs:
       dry_run:
@@ -25,22 +27,35 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Publish due post
+      - name: Стройка Кокшетау
         env:
           THREADS_ACCESS_TOKEN: ${{ secrets.THREADS_ACCESS_TOKEN }}
           THREADS_USER_ID: ${{ secrets.THREADS_USER_ID }}
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "true" ]; then
-            python post_threads.py --dry-run
+            python post_threads.py --queue posts.csv --dry-run
           else
-            python post_threads.py
+            python post_threads.py --queue posts.csv
+          fi
+      - name: Дина Микрогрин
+        env:
+          DINA_THREADS_ACCESS_TOKEN: ${{ secrets.DINA_THREADS_ACCESS_TOKEN }}
+          DINA_THREADS_USER_ID: ${{ secrets.DINA_THREADS_USER_ID }}
+        run: |
+          ARGS="--queue posts_dina.csv --token-env DINA_THREADS_ACCESS_TOKEN --user-env DINA_THREADS_USER_ID --skip-without-token"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "true" ]; then
+            python post_threads.py $ARGS --dry-run
+          else
+            python post_threads.py $ARGS
           fi
       - name: Save queue status
+        if: always()
         run: |
-          if ! git diff --quiet posts.csv; then
+          if ! git diff --quiet -- posts.csv posts_dina.csv; then
             git config user.name "threads-bot"
             git config user.email "threads-bot@users.noreply.github.com"
-            git add posts.csv
+            git add posts.csv posts_dina.csv
             git commit -m "Очередь: обновлён статус постов"
+            git pull --rebase -q
             git push
           fi

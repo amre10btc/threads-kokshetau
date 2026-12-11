@@ -1,7 +1,7 @@
 """Публикует в Threads посты из очереди posts.csv, время которых наступило.
 
-Запуск: python post_threads.py [--dry-run] [--max N]
-Нужны переменные окружения:
+Запуск: python post_threads.py [--queue posts.csv] [--token-env THREADS_ACCESS_TOKEN] [--dry-run] [--max N]
+Нужны переменные окружения (имена можно поменять флагами, чтобы вести несколько аккаунтов):
   THREADS_ACCESS_TOKEN - долгосрочный токен Threads (60 дней)
   THREADS_USER_ID      - id профиля Threads (можно "me")
 """
@@ -17,7 +17,7 @@ import urllib.parse
 import urllib.request
 
 API = "https://graph.threads.com/v1.0"
-QUEUE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "posts.csv")
+HERE = os.path.dirname(os.path.abspath(__file__))
 FIELDS = ["id", "publish_at", "rubric", "text", "status", "threads_post_id"]
 MAX_LATE_HOURS = 12  # пост, опоздавший больше чем на 12 часов, пропускается, а не публикуется ночью
 
@@ -43,12 +43,20 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true", help="показать, что ушло бы в Threads, ничего не публикуя")
     ap.add_argument("--max", type=int, default=1, help="сколько постов максимум за один запуск")
+    ap.add_argument("--queue", default="posts.csv", help="файл очереди")
+    ap.add_argument("--token-env", default="THREADS_ACCESS_TOKEN", help="переменная окружения с токеном")
+    ap.add_argument("--user-env", default="THREADS_USER_ID", help="переменная окружения с id профиля")
+    ap.add_argument("--skip-without-token", action="store_true", help="без токена спокойно пропустить, а не падать")
     args = ap.parse_args()
+    QUEUE = os.path.join(HERE, args.queue)
 
-    token = os.environ.get("THREADS_ACCESS_TOKEN", "")
-    user_id = os.environ.get("THREADS_USER_ID", "me") or "me"
+    token = os.environ.get(args.token_env, "")
+    user_id = os.environ.get(args.user_env, "me") or "me"
     if not token and not args.dry_run:
-        sys.exit("Нет THREADS_ACCESS_TOKEN")
+        if args.skip_without_token:
+            print(f"{args.queue}: нет {args.token_env}, аккаунт ещё не подключён — пропускаю.")
+            return
+        sys.exit(f"Нет {args.token_env}")
 
     with open(QUEUE, encoding="utf-8", newline="") as f:
         rows = list(csv.DictReader(f))

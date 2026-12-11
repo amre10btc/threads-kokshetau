@@ -8,23 +8,32 @@ on:
 jobs:
   refresh:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        secret: [THREADS_ACCESS_TOKEN, DINA_THREADS_ACCESS_TOKEN]
     steps:
       - name: Refresh long-lived token and save it back to secrets
         env:
-          OLD_TOKEN: ${{ secrets.THREADS_ACCESS_TOKEN }}
+          OLD_TOKEN: ${{ secrets[matrix.secret] }}
+          SECRET_NAME: ${{ matrix.secret }}
           GH_TOKEN: ${{ secrets.GH_PAT }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
+          if [ -z "${OLD_TOKEN}" ]; then
+            echo "${SECRET_NAME} не задан — аккаунт ещё не подключён, пропускаю."
+            exit 0
+          fi
           resp=$(curl -sS -G "https://graph.threads.net/refresh_access_token" \
             --data-urlencode "grant_type=th_refresh_token" \
             --data-urlencode "access_token=${OLD_TOKEN}")
           new=$(echo "$resp" | python3 -c 'import sys,json; print(json.load(sys.stdin).get("access_token",""))')
           if [ -z "$new" ]; then
-            echo "Не удалось обновить токен. Ответ без токена — проверьте, не истёк ли он."
+            echo "Не удалось обновить ${SECRET_NAME}. Проверьте, не истёк ли токен."
             echo "$resp" | python3 -c 'import sys,json; d=json.load(sys.stdin); d.pop("access_token",None); print(d)'
             exit 1
           fi
           echo "::add-mask::$new"
-          gh secret set THREADS_ACCESS_TOKEN --repo "$REPO" --body "$new"
-          echo "Токен обновлён ещё на 60 дней."
+          gh secret set "${SECRET_NAME}" --repo "$REPO" --body "$new"
+          echo "${SECRET_NAME} обновлён ещё на 60 дней."
