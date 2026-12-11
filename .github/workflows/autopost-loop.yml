@@ -1,0 +1,53 @@
+name: Threads autopost loop
+
+# GitHub почти не запускает частые задачи по расписанию, поэтому публикация работает «вахтами»:
+# один запуск живёт ~5,5 часа и каждые 4 минуты публикует посты, время которых наступило,
+# а в конце сам запускает следующую вахту. Расписание ниже — только запасной перезапуск, если цепочка оборвётся.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 */2 * * *"
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: threads-autopost
+  cancel-in-progress: false
+
+jobs:
+  loop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Публиковать посты по времени (~5,5 часа)
+        env:
+          THREADS_ACCESS_TOKEN: ${{ secrets.THREADS_ACCESS_TOKEN }}
+          THREADS_USER_ID: ${{ secrets.THREADS_USER_ID }}
+          DINA_THREADS_ACCESS_TOKEN: ${{ secrets.DINA_THREADS_ACCESS_TOKEN }}
+          DINA_THREADS_USER_ID: ${{ secrets.DINA_THREADS_USER_ID }}
+        run: |
+          git config user.name "threads-bot"
+          git config user.email "threads-bot@users.noreply.github.com"
+          END=$((SECONDS + 330*60))
+          while [ $SECONDS -lt $END ]; do
+            git pull --rebase -q || true
+            python post_threads.py --queue posts.csv --max 1 || true
+            python post_threads.py --queue posts_dina.csv --token-env DINA_THREADS_ACCESS_TOKEN --user-env DINA_THREADS_USER_ID --skip-without-token --max 1 || true
+            if ! git diff --quiet -- posts.csv posts_dina.csv; then
+              git add posts.csv posts_dina.csv
+              git commit -q -m "Очередь: обновлён статус постов"
+              git pull --rebase -q && git push -q || echo "Не удалось сохранить статус, повторю в следующем круге"
+            fi
+            sleep 240
+          done
+      - name: Запустить следующую вахту
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${{ github.repository }}/actions/workflows/autopost-loop.yml/dispatches" -f ref=main

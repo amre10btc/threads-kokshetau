@@ -1,10 +1,8 @@
 name: Threads autopost
 
 on:
-  schedule:
-    - cron: "*/15 * * * *"   # GitHub часто пропускает эти запуски; надёжный запуск — внешний будильник через repository_dispatch
   repository_dispatch:
-    types: [autopost]        # вызывает внешний будильник (cron-job.org) каждые 15 минут
+    types: [autopost]        # для внешнего будильника, если понадобится; основная публикация — autopost-loop.yml
   workflow_dispatch:
     inputs:
       dry_run:
